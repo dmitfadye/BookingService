@@ -3,6 +3,8 @@
 Учебный проект по курсу «Разработка клиент-серверных приложений на Java».
 Лабораторная работа № 1 «Базовые типы данных. Создание собственных классов».
 Лабораторная работа № 2 «Взаимодействие с базой данных. Spring JPA. Разработка REST сервиса».
+Лабораторная работа № 3 «Обработка исключений».
+Лабораторная работа № 4 «Spring Security. Настройка ролей. Логирование».
 
 ## Тема проекта
 
@@ -10,6 +12,9 @@
 Пользователь с ролью клиента создаёт бронирование, менеджер подтверждает его,
 администратор управляет пользователями и пространствами. В лабораторной
 работе № 2 сервис переведён на PostgreSQL, Spring Data JPA и REST API.
+В лабораторной работе № 3 добавлена обработка исключений через
+`@RestControllerAdvice`, в лабораторной работе № 4 доступ к REST API
+защищён Spring Security по ролям, действия системы логируются в консоль и файл.
 
 ## Что реализовано в лабораторной работе № 1
 
@@ -38,6 +43,7 @@
 - Spring Boot 3.4.4
 - Spring MVC
 - Spring Data JPA
+- Spring Security (ЛР4: HTTP Basic, роли, методная защита)
 - PostgreSQL
 - Lombok
 - H2 для тестов
@@ -77,19 +83,20 @@ booking-service/
     ├── main/
     │   ├── java/com/example/booking/
     │   │   ├── BookingServiceApplication.java
-    │   │   ├── config/             # ЛР2: настройка OpenAPI/Swagger
+    │   │   ├── config/             # ЛР2: OpenAPI/Swagger; ЛР4: Spring Security
     │   │   ├── console/
     │   │   ├── concurrency/
-    │   │   ├── controller/          # ЛР2: REST-контроллеры и ApiExceptionHandler
+    │   │   ├── controller/          # ЛР2: REST-контроллеры; ЛР3: ApiExceptionHandler; ЛР4: @PreAuthorize
     │   │   ├── dto/                 # ЛР2: запросы и ответы REST API
     │   │   ├── model/               # JPA-сущности (ЛР1 + аннотации ЛР2)
     │   │   ├── repository/          # in-memory (ЛР1) + JpaRepository (ЛР2)
     │   │   ├── service/             # бизнес-логика (ЛР1) + *ApiService (ЛР2)
     │   │   └── util/
     │   └── resources/
-    │       └── application.properties
+    │       ├── application.properties
+    │       └── logback-spring.xml  # ЛР4: логи в консоль и logs/booking-service.log
     └── test/
-        ├── java/com/example/booking/
+        ├── java/com/example/booking/  # ЛР4: SecurityAccessTest (401/403, матрица ролей)
         └── resources/
             └── application.properties  # ЛР2: изолированная H2-база для тестов
 ```
@@ -105,11 +112,20 @@ booking-service/
   `BookingJpaRepository` с derived query-методами (ЛР2).
 - `dto` — DTO-объекты запросов и ответов REST API с валидацией (ЛР2).
 - `service` — бизнес-логика (ЛР1). В ЛР2 добавлены `UserApiService`,
-  `WorkspaceApiService`, `BookingApiService` и их `*Impl` на JPA,
-  а также `ResourceNotFoundException`.
+  `WorkspaceApiService`, `BookingApiService` и их `*Impl` на JPA.
+  В ЛР3 добавлен `ResourceNotFoundException` — собственное исключение
+  «ресурс не найден».
 - `controller` — REST-контроллеры `/api/users`, `/api/workspaces`,
   `/api/bookings`, `ApiError` и `ApiExceptionHandler` (ЛР2).
+  В ЛР3 `ApiExceptionHandler` на `@RestControllerAdvice` превращает
+  `ResourceNotFoundException` → 404, конфликты → 409, ошибки валидации
+  и `IllegalArgumentException` → 400, плюс покрывает Spring Security:
+  `AccessDeniedException` → 403, `AuthenticationException` → 401.
+  В ЛР4 методы контроллеров дополнительно защищены `@PreAuthorize`.
 - `concurrency` — многопоточная обработка очереди и отчёт о выполнении.
+- `config` — `OpenApiConfig` (ЛР2: Swagger) и `SecurityConfig` (ЛР4:
+  HTTP Basic, stateless, in-memory пользователи, `SecurityFilterChain`
+  с матрицей ролей, `BCryptPasswordEncoder`).
 - `console` — демонстрационный сценарий и форматированный вывод.
 - `util` — нормализация и проверка строк.
 
@@ -153,9 +169,17 @@ booking-service/
 Обработка завершена: успешно 6, ошибок 0, потоки [booking-worker-1, booking-worker-2, booking-worker-3]
 ```
 
-## REST API (ЛР2)
+## REST API (ЛР2–ЛР4)
+
+### Авторизация (ЛР4)
+
+Все `/api/**` требуют HTTP Basic, кроме открытой регистрации
+и Swagger. Демо-учётки: `admin/admin123` (ADMIN),
+`manager/manager123` (MANAGER), `customer/customer123` (CUSTOMER).
 
 ### Пользователи (`/api/users`)
+
+Доступ: `POST /api/users` — открыт (регистрация), остальное — только ADMIN.
 
 - `POST /api/users` — создать пользователя;
 - `PUT /api/users/{id}` — обновить пользователя;
@@ -167,6 +191,9 @@ booking-service/
 
 ### Пространства (`/api/workspaces`)
 
+Доступ: чтение — ADMIN/MANAGER/CUSTOMER; создание и обновление —
+ADMIN/MANAGER; удаление — только ADMIN.
+
 - `POST /api/workspaces` — создать пространство;
 - `PUT /api/workspaces/{id}` — обновить пространство;
 - `GET /api/workspaces` — получить все пространства;
@@ -177,6 +204,9 @@ booking-service/
 - `DELETE /api/workspaces/{id}` — удалить пространство.
 
 ### Бронирования (`/api/bookings`)
+
+Доступ: чтение, создание, обновление, confirm/cancel/complete —
+ADMIN/MANAGER/CUSTOMER; удаление — только ADMIN.
 
 - `POST /api/bookings` — создать бронирование;
 - `PUT /api/bookings/{id}` — обновить период бронирования;
@@ -193,9 +223,29 @@ booking-service/
 - `POST /api/bookings/{id}/complete` — завершить бронирование;
 - `DELETE /api/bookings/{id}` — удалить бронирование.
 
-Ошибки возвращаются в формате `{"timestamp": ..., "message": ...}`:
-`404` — ресурс не найден, `409` — конфликт (дубликат, занятый интервал),
-`400` — ошибка валидации или некорректные аргументы.
+### Обработка исключений (ЛР3)
+
+Единая обработка — `controller/ApiExceptionHandler` на `@RestControllerAdvice`:
+каждое исключение разбирается отдельным `@ExceptionHandler`, все ошибки
+возвращаются в формате `{"timestamp": ..., "message": ...}`.
+
+| Код | Исключение | Когда возникает (примеры) |
+|---|---|---|
+| 400 | `MethodArgumentNotValidException` | не прошло `@Valid` тела запроса: пустое ФИО, неверный e-mail, `capacity: 0`, `pricePerHour: 0`, `null` в обязательных полях, невалидный JSON |
+| 400 | `ConstraintViolationException` | нарушены ограничения на query-параметрах: `maxPrice=-1`, `customerEmail=bad-email` |
+| 400 | `IllegalArgumentException` | нарушено бизнес-правило: смена роли пользователя или типа пространства, бронирование в прошлом, `end` раньше `start` |
+| 400 | Spring MVC (конвертация параметров) | неизвестный enum в фильтре (`?role=UNKNOWN`), несовместимый тип параметра |
+| 404 | `ResourceNotFoundException` (собственное) | обращение к несуществующему id: `GET/PUT/DELETE /api/users/999999` и аналогично для пространств и бронирований |
+| 409 | `IllegalStateException` | конфликт состояния: дубль e-mail, интервал уже занят, неверный переход статуса (`confirm` из `CONFIRMED`), деактивированный пользователь, удаление пользователя или пространства со связанными бронированиями |
+| 409 | `DataIntegrityViolationException` | конфликт на уровне БД: unique-ограничение e-mail, внешние ключи |
+| 401 | `AuthenticationException` (ЛР4) | запрос без Basic-авторизации |
+| 403 | `AccessDeniedException` (ЛР4) | авторизован, но не хватает роли (например, `DELETE` под CUSTOMER) |
+
+Пример ответа:
+
+```json
+{"timestamp": "2026-12-02T01:52:24.278Z", "message": "Пространство уже занято в выбранный интервал"}
+```
 
 ### Swagger / OpenAPI
 
@@ -207,6 +257,8 @@ booking-service/
 В Swagger UI доступны все группы endpoint'ов, схемы DTO, параметры запросов
 и коды ответов. Конфигурация находится в `config/OpenApiConfig.java`,
 контроллеры размечены аннотациями `@Tag` и `@Operation`.
+В ЛР4 в OpenAPI добавлена схема `basicAuth`, Swagger UI умеет
+авторизовываться под admin/manager/customer.
 
 ## Схема базы данных (ЛР2)
 
@@ -269,9 +321,12 @@ mvn clean package
 java -jar target/booking-service-1.0.0.jar
 ```
 
-Приложение стартует как веб-сервер (по умолчанию порт `8080`), лог
-дополнительно пишется в `logs/booking-service.log`. Консольная
-демонстрация ЛР1 отнесена к профилю `demo` и при обычном запуске
+Приложение стартует как веб-сервер (по умолчанию порт `8080`).
+Логирование (ЛР4): SLF4J + Logback, конфиг — `src/main/resources/logback-spring.xml`.
+Лог идёт в консоль и в файл `logs/booking-service.log` (ротация daily + 10 МБ,
+14 дней, лимит 500 МБ). Сервисы логируют создание/обновление/удаление
+и отказы (`log.info`/`log.warn`), чтение — на `log.debug`.
+Консольная демонстрация ЛР1 отнесена к профилю `demo` и при обычном запуске
 не выполняется.
 
 После запуска доступны:
@@ -319,7 +374,14 @@ mvn verify
   OpenAPI и Swagger UI. Тест работает на настоящих контроллерах, сервисах
   и Spring Data JPA-репозиториях с изолированной H2-базой.
 
-Всего в проекте 128 тестов; `mvn verify` дополнительно прогоняет Checkstyle.
+Всего в проекте 135 тестов; `mvn verify` дополнительно прогоняет Checkstyle.
+
+ЛР4, безопасность:
+
+- `SecurityAccessTest` — 7 сценариев: 401 для анонимов, открытая регистрация
+  `POST /api/users`, список пользователей только для ADMIN, создание
+  пространств MANAGER-ом (CUSTOMER получает 403), удаление пространств
+  и бронирований только ADMIN, Swagger без авторизации.
 
 ### Полномасштабная проверка REST API на PostgreSQL
 
@@ -341,5 +403,7 @@ mvn spring-boot:run
 ## CI
 
 В корне проекта находится `.gitlab-ci.yml` с pipeline `verify`, который
-запускает `mvn verify` в образе `maven:3-openjdk-17`. Pipeline должен быть
+запускает `mvn verify` в образе `maven:3-openjdk-17`. Зеркало для GitHub —
+`.github/workflows/ci.yaml` (`mvn clean verify` на JDK 17 с кэшем Maven
+и выгрузкой surefire/checkstyle-отчётов при падении). Pipeline должен быть
 зелёным до отправки работы на проверку.

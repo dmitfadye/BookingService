@@ -2,9 +2,12 @@ package com.example.booking.controller;
 
 import com.example.booking.service.ResourceNotFoundException;
 import jakarta.validation.ConstraintViolationException;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.core.AuthenticationException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -15,6 +18,7 @@ import java.util.stream.Collectors;
 /**
  * Преобразует исключения сервисного слоя в HTTP-ответы.
  */
+@Slf4j
 @RestControllerAdvice
 public class ApiExceptionHandler {
 
@@ -26,6 +30,7 @@ public class ApiExceptionHandler {
      */
     @ExceptionHandler(ResourceNotFoundException.class)
     public ResponseEntity<ApiError> handleNotFound(ResourceNotFoundException exception) {
+        log.warn("Ресурс не найден: {}", exception.getMessage());
         return response(HttpStatus.NOT_FOUND, exception.getMessage());
     }
 
@@ -37,6 +42,7 @@ public class ApiExceptionHandler {
      */
     @ExceptionHandler({IllegalStateException.class, DataIntegrityViolationException.class})
     public ResponseEntity<ApiError> handleConflict(RuntimeException exception) {
+        log.warn("Конфликт данных: {}", exception.getMessage());
         return response(HttpStatus.CONFLICT, exception.getMessage());
     }
 
@@ -51,6 +57,7 @@ public class ApiExceptionHandler {
         String message = exception.getBindingResult().getFieldErrors().stream()
                 .map(error -> error.getField() + ": " + error.getDefaultMessage())
                 .collect(Collectors.joining(", "));
+        log.warn("Ошибка валидации: {}", message);
         return response(HttpStatus.BAD_REQUEST, message);
     }
 
@@ -62,6 +69,7 @@ public class ApiExceptionHandler {
      */
     @ExceptionHandler(ConstraintViolationException.class)
     public ResponseEntity<ApiError> handleConstraintViolation(ConstraintViolationException exception) {
+        log.warn("Нарушение ограничений: {}", exception.getMessage());
         return response(HttpStatus.BAD_REQUEST, exception.getMessage());
     }
 
@@ -73,7 +81,32 @@ public class ApiExceptionHandler {
      */
     @ExceptionHandler(IllegalArgumentException.class)
     public ResponseEntity<ApiError> handleBadRequest(IllegalArgumentException exception) {
+        log.warn("Некорректный запрос: {}", exception.getMessage());
         return response(HttpStatus.BAD_REQUEST, exception.getMessage());
+    }
+
+    /**
+     * Обрабатывает отказ в доступе по ролям.
+     *
+     * @param exception исключение
+     * @return ответ 403
+     */
+    @ExceptionHandler(AccessDeniedException.class)
+    public ResponseEntity<ApiError> handleAccessDenied(AccessDeniedException exception) {
+        log.warn("Доступ запрещён: {}", exception.getMessage());
+        return response(HttpStatus.FORBIDDEN, "Доступ запрещён: недостаточно прав");
+    }
+
+    /**
+     * Обрабатывает ошибки аутентификации.
+     *
+     * @param exception исключение
+     * @return ответ 401
+     */
+    @ExceptionHandler(AuthenticationException.class)
+    public ResponseEntity<ApiError> handleAuthentication(AuthenticationException exception) {
+        log.warn("Ошибка аутентификации: {}", exception.getMessage());
+        return response(HttpStatus.UNAUTHORIZED, "Требуется аутентификация");
     }
 
     private ResponseEntity<ApiError> response(HttpStatus status, String message) {
