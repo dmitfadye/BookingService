@@ -1,14 +1,32 @@
-name: Run Maven tests
+name: CI
 
 on:
   push:
   pull_request:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  MAVEN_CLI_OPTS: >-
+    --batch-mode
+    --errors
+    --fail-at-end
+    --show-version
+    --no-transfer-progress
+    -DinstallAtEnd=true
+    -DdeployAtEnd=true
+
 jobs:
-  test:
-    name: Run unit tests
+  verify:
+    name: Maven verify (tests + checkstyle + package)
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -18,5 +36,15 @@ jobs:
           distribution: temurin
           java-version: '17'
           cache: maven
-      - name: Run tests
-        run: mvn clean test
+      - name: Verify
+        run: mvn $MAVEN_CLI_OPTS clean verify
+      - name: Upload test and checkstyle reports
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: maven-reports
+          path: |
+            target/surefire-reports/
+            target/failsafe-reports/
+            target/checkstyle-result.xml
+          if-no-files-found: ignore
