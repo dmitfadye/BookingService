@@ -1,6 +1,7 @@
 package com.example.booking.dto;
 
 import com.example.booking.model.UserRole;
+import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -17,6 +18,7 @@ import jakarta.validation.constraints.NotNull;
  * @param phone      телефон (для CUSTOMER)
  * @param company    компания (для CUSTOMER)
  */
+@Schema(description = "Запрос на создание или обновление пользователя")
 public record UserRequest(
         @NotBlank String fullName,
         @NotBlank @Email String email,

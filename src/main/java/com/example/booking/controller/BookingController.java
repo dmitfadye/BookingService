@@ -5,6 +5,8 @@ import com.example.booking.dto.BookingResponse;
 import com.example.booking.model.BookingStatus;
 import com.example.booking.model.WorkspaceType;
 import com.example.booking.service.BookingApiService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.format.annotation.DateTimeFormat;
@@ -30,6 +32,7 @@ import java.util.List;
 @RestController
 @RequestMapping("/api/bookings")
 @RequiredArgsConstructor
+@Tag(name = "Бронирования", description = "Создание и жизненный цикл бронирований")
 public class BookingController {
 
     private final BookingApiService bookingApiService;
@@ -45,6 +48,9 @@ public class BookingController {
      * @return список бронирований
      */
     @GetMapping
+    @Operation(summary = "Список бронирований",
+            description = "Возвращает бронирования с комбинируемыми фильтрами "
+                    + "по статусу, клиенту, типу пространства, дате и стоимости")
     public List<BookingResponse> findAll(
             @RequestParam(required = false) BookingStatus status,
             @RequestParam(required = false) String customerEmail,
@@ -61,6 +67,7 @@ public class BookingController {
      * @return бронирование
      */
     @GetMapping("/{id}")
+    @Operation(summary = "Бронирование по идентификатору")
     public BookingResponse findById(@PathVariable Long id) {
         return bookingApiService.findById(id);
     }
@@ -72,6 +79,8 @@ public class BookingController {
      * @return созданное бронирование
      */
     @PostMapping
+    @Operation(summary = "Создать бронирование",
+            description = "Создаёт бронирование в статусе PENDING; проверяет занятость интервала")
     public ResponseEntity<BookingResponse> create(@Valid @RequestBody BookingRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED).body(bookingApiService.create(request));
     }
@@ -84,6 +93,8 @@ public class BookingController {
      * @return обновлённое бронирование
      */
     @PutMapping("/{id}")
+    @Operation(summary = "Изменить период бронирования",
+            description = "Пересчитывает стоимость; клиента и пространство изменять нельзя")
     public BookingResponse update(@PathVariable Long id,
                                   @Valid @RequestBody BookingRequest request) {
         return bookingApiService.update(id, request);
@@ -96,6 +107,7 @@ public class BookingController {
      * @return пустой ответ
      */
     @DeleteMapping("/{id}")
+    @Operation(summary = "Удалить бронирование")
     public ResponseEntity<Void> delete(@PathVariable Long id) {
         bookingApiService.delete(id);
         return ResponseEntity.noContent().build();
@@ -108,6 +120,8 @@ public class BookingController {
      * @return обновлённое бронирование
      */
     @PostMapping("/{id}/confirm")
+    @Operation(summary = "Подтвердить бронирование",
+            description = "Допустимо только из статуса PENDING")
     public BookingResponse confirm(@PathVariable Long id) {
         return bookingApiService.confirm(id);
     }
@@ -119,6 +133,8 @@ public class BookingController {
      * @return обновлённое бронирование
      */
     @PostMapping("/{id}/cancel")
+    @Operation(summary = "Отменить бронирование",
+            description = "Допустимо из статусов PENDING и CONFIRMED")
     public BookingResponse cancel(@PathVariable Long id) {
         return bookingApiService.cancel(id);
     }
@@ -130,6 +146,8 @@ public class BookingController {
      * @return обновлённое бронирование
      */
     @PostMapping("/{id}/complete")
+    @Operation(summary = "Завершить бронирование",
+            description = "Допустимо только из статуса CONFIRMED")
     public BookingResponse complete(@PathVariable Long id) {
         return bookingApiService.complete(id);
     }

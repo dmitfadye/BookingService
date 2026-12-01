@@ -91,19 +91,27 @@ public class UserApiServiceImpl implements UserApiService {
             case ADMIN:
                 return new AdminUser(id, request.fullName(), request.email(), passwordHash,
                         active, createdAt,
-                        TextUtils.requireText(request.position(), "position"));
+                        requireRoleField(request.position(), "position", request.role()));
             case MANAGER:
                 return new ManagerUser(id, request.fullName(), request.email(), passwordHash,
                         active, createdAt,
-                        TextUtils.requireText(request.department(), "department"));
+                        requireRoleField(request.department(), "department", request.role()));
             case CUSTOMER:
                 return new CustomerUser(id, request.fullName(), request.email(), passwordHash,
                         active, createdAt,
-                        TextUtils.requireText(request.phone(), "phone"),
-                        TextUtils.requireText(request.company(), "company"));
+                        requireRoleField(request.phone(), "phone", request.role()),
+                        requireRoleField(request.company(), "company", request.role()));
             default:
                 throw new IllegalArgumentException("Неизвестная роль: " + request.role());
         }
+    }
+
+    private String requireRoleField(String value, String fieldName, UserRole role) {
+        if (value == null || value.isBlank()) {
+            throw new IllegalArgumentException(
+                    "Поле «" + fieldName + "» обязательно для роли " + role);
+        }
+        return TextUtils.requireText(value, fieldName);
     }
 
     private UserResponse toResponse(User user) {

@@ -1,6 +1,7 @@
 package com.example.booking.dto;
 
 import com.example.booking.model.UserRole;
+import io.swagger.v3.oas.annotations.media.Schema;
 
 import java.time.LocalDateTime;
 
@@ -18,6 +19,7 @@ import java.time.LocalDateTime;
  * @param phone      телефон (для CUSTOMER)
  * @param company    компания (для CUSTOMER)
  */
+@Schema(description = "Ответ с данными пользователя (без хеша пароля)")
 public record UserResponse(
         Long id,
         String fullName,

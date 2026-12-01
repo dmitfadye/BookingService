@@ -1,6 +1,7 @@
 package com.example.booking.dto;
 
 import com.example.booking.model.WorkspaceType;
+import io.swagger.v3.oas.annotations.media.Schema;
 
 import java.math.BigDecimal;
 
@@ -19,6 +20,7 @@ import java.math.BigDecimal;
  * @param monitorIncluded наличие монитора
  * @param nearWindow      расположение у окна
  */
+@Schema(description = "Ответ с данными рабочего пространства")
 public record WorkspaceResponse(
         Long id,
         String name,

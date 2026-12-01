@@ -4,6 +4,9 @@
 
 Формат обмена — JSON. Заголовок запросов с телом: `Content-Type: application/json`.
 
+Интерактивная документация Swagger UI: `http://localhost:8080/swagger-ui.html`.
+OpenAPI-описание в формате JSON: `http://localhost:8080/v3/api-docs`.
+
 ## Пользователи — `/api/users`
 
 | Метод | URL | Описание |

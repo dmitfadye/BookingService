@@ -1,6 +1,7 @@
 package com.example.booking.dto;
 
 import com.example.booking.model.WorkspaceType;
+import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
@@ -20,6 +21,7 @@ import java.math.BigDecimal;
  * @param monitorIncluded наличие монитора (для коворкинг-места)
  * @param nearWindow      расположение у окна (для коворкинг-места)
  */
+@Schema(description = "Запрос на создание или обновление рабочего пространства")
 public record WorkspaceRequest(
         @NotBlank String name,
         @NotBlank String location,

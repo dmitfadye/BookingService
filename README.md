@@ -70,10 +70,14 @@ booking-service/
 ├── config/
 │   └── checkstyle/
 │       └── checkstyle.xml
+├── scripts/
+│   ├── fix-workspace-equipment-nullable.sql  # разовое исправление схемы старой БД
+│   └── rest-api-smoke-test.sh                # полномасштабная проверка REST API
 └── src/
     ├── main/
     │   ├── java/com/example/booking/
     │   │   ├── BookingServiceApplication.java
+    │   │   ├── config/             # ЛР2: настройка OpenAPI/Swagger
     │   │   ├── console/
     │   │   ├── concurrency/
     │   │   ├── controller/          # ЛР2: REST-контроллеры и ApiExceptionHandler
@@ -193,12 +197,41 @@ booking-service/
 `404` — ресурс не найден, `409` — конфликт (дубликат, занятый интервал),
 `400` — ошибка валидации или некорректные аргументы.
 
+### Swagger / OpenAPI
+
+Интерактивная документация подключена через `springdoc-openapi`:
+
+- Swagger UI — <http://localhost:8080/swagger-ui.html>;
+- OpenAPI JSON — <http://localhost:8080/v3/api-docs>.
+
+В Swagger UI доступны все группы endpoint'ов, схемы DTO, параметры запросов
+и коды ответов. Конфигурация находится в `config/OpenApiConfig.java`,
+контроллеры размечены аннотациями `@Tag` и `@Operation`.
+
 ## Схема базы данных (ЛР2)
 
-Схема создаётся Hibernate по JPA-аннотациям при запуске приложения
-(`spring.jpa.hibernate.ddl-auto=update`), в PgAdmin таблицы появляются
-автоматически. Тесты используют изолированную H2-базу и не подключаются
-к PostgreSQL.
+Схему создаёт и обновляет Hibernate по JPA-аннотациям
+(`spring.jpa.hibernate.ddl-auto=update`). На пустой базе таблицы появляются
+автоматически при первом запуске.
+
+Для иерархии `SINGLE_TABLE` колонки оснащения `projector`,
+`video_conference`, `monitor_included`, `near_window` должны допускать
+`NULL`: в одной строке `workspaces` хранится либо переговорная, либо
+коворкинг-место, поэтому поля «чужого» наследника пустые.
+
+Если база создана более старой версией приложения, в ней эти колонки могли
+быть объявлены `NOT NULL`. Hibernate в режиме `update` не снимает такие
+ограничения, поэтому их нужно один раз удалить вручную:
+
+```bash
+psql -h localhost -U postgres -d booking_service \
+  -f scripts/fix-workspace-equipment-nullable.sql
+```
+
+Скрипт выполняет идемпотентные `ALTER TABLE ... DROP NOT NULL`; повторный
+запуск безопасен. Для новых баз исправление не требуется — Hibernate сразу
+создаёт колонки допускающими `NULL`. Тесты используют изолированную H2-базу,
+схему в них создаёт Hibernate.
 
 - `app_users` — все пользователи (`SINGLE_TABLE`, дискриминатор `user_type`:
   `ADMIN`, `MANAGER`, `CUSTOMER`): `id`, `full_name`, `email` (unique),
@@ -241,6 +274,15 @@ java -jar target/booking-service-1.0.0.jar
 демонстрация ЛР1 отнесена к профилю `demo` и при обычном запуске
 не выполняется.
 
+После запуска доступны:
+
+- REST API — `http://localhost:8080/api/...`;
+- Swagger UI — `http://localhost:8080/swagger-ui.html`;
+- OpenAPI JSON — `http://localhost:8080/v3/api-docs`.
+
+При первом запуске Hibernate сам создаёт таблицы в пустой базе; существующая
+схема обновляется без потери данных.
+
 ## Тесты
 
 ```bash
@@ -265,12 +307,36 @@ mvn verify
 - сервисы пользователей, пространств и бронирований;
 - `ParallelBookingProcessor` — реальная работа в нескольких именованных потоках.
 
-ЛР2, `@SpringBootTest` + Mockito, без обращения к PostgreSQL:
+ЛР2, интеграционные тесты:
 
 - `BookingServiceApplicationTests` — подъём Spring-контекста с `@MockitoBean`
   для JPA-репозиториев;
 - `BookingControllerTest` — `MockMvc`-проверка `GET /api/bookings?status=…`
-  с замоканным `BookingApiService`.
+  с замоканным `BookingApiService`;
+- `RestApiIntegrationTest` — 15 сценариев полного цикла: все endpoint'ы
+  пользователей, пространств и бронирований, фильтры, переходы статусов,
+  проверка пересечений, коды `400/404/409`, ссылочная целостность,
+  OpenAPI и Swagger UI. Тест работает на настоящих контроллерах, сервисах
+  и Spring Data JPA-репозиториях с изолированной H2-базой.
+
+Всего в проекте 128 тестов; `mvn verify` дополнительно прогоняет Checkstyle.
+
+### Полномасштабная проверка REST API на PostgreSQL
+
+Скрипт `scripts/rest-api-smoke-test.sh` выполняет 132 проверки работающего
+сервиса через `curl` и `jq`: CRUD всех ресурсов, комбинируемые фильтры,
+жизненный цикл бронирования, конфликты, ошибки валидации, ссылочная
+целостность, OpenAPI и Swagger UI. Скрипт создаёт временные данные
+и удаляет их после завершения.
+
+```bash
+mvn spring-boot:run
+# в другом терминале:
+./scripts/rest-api-smoke-test.sh
+```
+
+Результат последнего прогона: `PASS=132, FAIL=0`.
+Подробный отчёт: `docs/REST_API_TEST_REPORT.md`.
 
 ## CI
 
