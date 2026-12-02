@@ -6,6 +6,7 @@ import com.example.booking.model.UserRole;
 import com.example.booking.repository.InMemoryUserRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 
 import java.util.List;
 
@@ -20,7 +21,7 @@ class UserServiceImplTest {
     @BeforeEach
     void setUp() {
         repository = new InMemoryUserRepository();
-        service = new UserServiceImpl(repository, new Sha256PasswordHasher());
+        service = new UserServiceImpl(repository, new BCryptPasswordEncoder());
     }
 
     @Test

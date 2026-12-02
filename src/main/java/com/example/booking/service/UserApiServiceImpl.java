@@ -1,5 +1,6 @@
 package com.example.booking.service;
 
+import com.example.booking.dto.CustomerRegistrationRequest;
 import com.example.booking.dto.UserRequest;
 import com.example.booking.dto.UserResponse;
 import com.example.booking.model.*;
@@ -7,6 +8,7 @@ import com.example.booking.repository.UserJpaRepository;
 import com.example.booking.util.TextUtils;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -23,7 +25,7 @@ import java.util.List;
 public class UserApiServiceImpl implements UserApiService {
 
     private final UserJpaRepository userJpaRepository;
-    private final PasswordHasher passwordHasher;
+    private final PasswordEncoder passwordEncoder;
 
     @Override
     public List<UserResponse> findAll(UserRole role, Boolean active) {
@@ -66,6 +68,23 @@ public class UserApiServiceImpl implements UserApiService {
 
     @Override
     @Transactional
+    public UserResponse registerCustomer(CustomerRegistrationRequest request) {
+        log.info("Саморегистрация клиента: email={}", request.email());
+        String email = TextUtils.normalizeEmail(request.email());
+        if (userJpaRepository.findByEmailIgnoreCase(email).isPresent()) {
+            log.warn("Саморегистрация отклонена: e-mail {} уже занят", email);
+            throw new IllegalStateException("Пользователь с e-mail " + email + " уже существует");
+        }
+        String passwordHash = passwordEncoder.encode(request.password());
+        User user = new CustomerUser(null, request.fullName(), email, passwordHash,
+                true, LocalDateTime.now(), request.phone(), request.company());
+        UserResponse response = toResponse(userJpaRepository.save(user));
+        log.info("Клиент #{} зарегистрирован: email={}", response.id(), response.email());
+        return response;
+    }
+
+    @Override
+    @Transactional
     public UserResponse update(Long id, UserRequest request) {
         log.info("Обновление пользователя #{}: email={}", id, request.email());
         User existing = getUser(id);
@@ -100,7 +119,7 @@ public class UserApiServiceImpl implements UserApiService {
     }
 
     private User buildUser(Long id, UserRequest request, LocalDateTime createdAt, boolean active) {
-        String passwordHash = passwordHasher.hash(request.password());
+        String passwordHash = passwordEncoder.encode(request.password());
         switch (request.role()) {
             case ADMIN:
                 return new AdminUser(id, request.fullName(), request.email(), passwordHash,

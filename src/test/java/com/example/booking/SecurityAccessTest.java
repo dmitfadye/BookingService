@@ -1,6 +1,7 @@
 package com.example.booking;
 
 import com.example.booking.dto.BookingRequest;
+import com.example.booking.dto.CustomerRegistrationRequest;
 import com.example.booking.dto.UserRequest;
 import com.example.booking.dto.WorkspaceRequest;
 import com.example.booking.model.UserRole;
@@ -28,6 +29,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.httpBasic;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 
 /**
  * Проверяет Spring Security из лабораторной работы №4.
@@ -66,19 +69,45 @@ class SecurityAccessTest {
     @Test
     void shouldDenyAnonymousAccessToBookings() throws Exception {
         mockMvc.perform(get("/api/bookings"))
-                .andExpect(status().isUnauthorized());
+                .andExpect(status().isUnauthorized())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(jsonPath("$.message").value("Требуется аутентификация"));
         mockMvc.perform(get("/api/workspaces"))
-                .andExpect(status().isUnauthorized());
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.message").value("Требуется аутентификация"));
         mockMvc.perform(get("/api/users"))
                 .andExpect(status().isUnauthorized());
     }
 
     @Test
+    void shouldReturnJsonErrorForForbiddenAccess() throws Exception {
+        mockMvc.perform(delete("/api/workspaces/1")
+                        .with(httpBasic("customer", "customer123")))
+                .andExpect(status().isForbidden())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(jsonPath("$.message").value("Доступ запрещён: недостаточно прав"));
+    }
+
+    @Test
+    void shouldReturnJsonErrorForMalformedJsonAndUnknownPath() throws Exception {
+        mockMvc.perform(post("/api/bookings")
+                        .with(httpBasic("admin", "admin123"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{not valid json}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").isNotEmpty());
+        mockMvc.perform(get("/api/no-such-path")
+                        .with(httpBasic("admin", "admin123")))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.message").isNotEmpty());
+    }
+
+    @Test
     void shouldAllowOpenRegistrationWithoutAuth() throws Exception {
-        UserRequest request = new UserRequest(
+        CustomerRegistrationRequest request = new CustomerRegistrationRequest(
                 "Петров Иван Сергеевич", "new@mail.ru", "secret123",
-                UserRole.CUSTOMER, null, null, "+7 900 111-22-33", "ООО Ромашка");
-        MvcResult result = mockMvc.perform(post("/api/users")
+                "+7 900 111-22-33", "ООО Ромашка");
+        MvcResult result = mockMvc.perform(post("/api/users/register")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isCreated())
@@ -86,6 +115,39 @@ class SecurityAccessTest {
         JsonNode body = objectMapper.readTree(
                 result.getResponse().getContentAsString(StandardCharsets.UTF_8));
         assertThat(body.get("email").asText()).isEqualTo("new@mail.ru");
+        assertThat(body.get("role").asText()).isEqualTo("CUSTOMER");
+    }
+
+    @Test
+    void shouldPreventPrivilegeEscalationThroughRegistration() throws Exception {
+        UserRequest adminRequest = new UserRequest(
+                "Злоумышленник Хакер Хакерович", "evil@mail.ru", "secret123",
+                UserRole.ADMIN, "Директор", null, null, null);
+        mockMvc.perform(post("/api/users")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(adminRequest)))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(post("/api/users")
+                        .with(httpBasic("customer", "customer123"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(adminRequest)))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void shouldAllowAdminToCreateAdmin() throws Exception {
+        UserRequest adminRequest = new UserRequest(
+                "Иванов Алексей Петрович", "boss@mail.ru", "admin123",
+                UserRole.ADMIN, "Системный администратор", null, null, null);
+        MvcResult result = mockMvc.perform(post("/api/users")
+                        .with(httpBasic("admin", "admin123"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(adminRequest)))
+                .andExpect(status().isCreated())
+                .andReturn();
+        JsonNode body = objectMapper.readTree(
+                result.getResponse().getContentAsString(StandardCharsets.UTF_8));
+        assertThat(body.get("role").asText()).isEqualTo("ADMIN");
     }
 
     @Test
@@ -140,7 +202,7 @@ class SecurityAccessTest {
         LocalDateTime end = start.plusHours(2);
         BookingRequest bookingRequest = new BookingRequest(customerId, workspaceId, start, end);
         MvcResult created = mockMvc.perform(post("/api/bookings")
-                        .with(httpBasic("customer", "customer123"))
+                        .with(httpBasic("booker@mail.ru", "secret123"))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(bookingRequest)))
                 .andExpect(status().isCreated())
@@ -177,10 +239,10 @@ class SecurityAccessTest {
     }
 
     private long createCustomerViaApi(String email) throws Exception {
-        UserRequest request = new UserRequest(
+        CustomerRegistrationRequest request = new CustomerRegistrationRequest(
                 "Петров Иван Сергеевич", email, "secret123",
-                UserRole.CUSTOMER, null, null, "+7 900 111-22-33", "ООО Ромашка");
-        MvcResult result = mockMvc.perform(post("/api/users")
+                "+7 900 111-22-33", "ООО Ромашка");
+        MvcResult result = mockMvc.perform(post("/api/users/register")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isCreated())

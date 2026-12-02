@@ -1,5 +1,6 @@
 package com.example.booking.controller;
 
+import com.example.booking.dto.CustomerRegistrationRequest;
 import com.example.booking.dto.UserRequest;
 import com.example.booking.dto.UserResponse;
 import com.example.booking.model.UserRole;
@@ -58,18 +59,37 @@ public class UserController {
     }
 
     /**
-     * Создаёт пользователя.
+     * Создаёт пользователя с указанной ролью (только администратор).
      *
      * @param request запрос
      * @return созданный пользователь
      */
-    @PreAuthorize("permitAll()")
+    @PreAuthorize("hasRole('ADMIN')")
     @PostMapping
     @Operation(summary = "Создать пользователя",
-            description = "Создаёт пользователя с указанной ролью; пароль хешируется на сервере")
+            description = "Только ADMIN. Создаёт пользователя с указанной ролью; пароль хешируется на сервере")
     public ResponseEntity<UserResponse> create(@Valid @RequestBody UserRequest request) {
-        log.info("POST /api/users: регистрация email={} role={}", request.email(), request.role());
+        log.info("POST /api/users: создание email={} role={}", request.email(), request.role());
         UserResponse created = userApiService.create(request);
+        return ResponseEntity.status(HttpStatus.CREATED).body(created);
+    }
+
+    /**
+     * Регистрирует клиента через публичную саморегистрацию.
+     *
+     * <p>Роли в запросе нет: всегда создаётся CUSTOMER, повысить права
+     * через этот endpoint невозможно.</p>
+     *
+     * @param request запрос на регистрацию
+     * @return созданный клиент
+     */
+    @PreAuthorize("permitAll()")
+    @PostMapping("/register")
+    @Operation(summary = "Зарегистрировать клиента",
+            description = "Открытая саморегистрация; всегда создаёт роль CUSTOMER")
+    public ResponseEntity<UserResponse> register(@Valid @RequestBody CustomerRegistrationRequest request) {
+        log.info("POST /api/users/register: саморегистрация email={}", request.email());
+        UserResponse created = userApiService.registerCustomer(request);
         return ResponseEntity.status(HttpStatus.CREATED).body(created);
     }
 

@@ -11,6 +11,9 @@ import org.springframework.security.core.AuthenticationException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import java.time.Instant;
 import java.util.stream.Collectors;
@@ -107,6 +110,55 @@ public class ApiExceptionHandler {
     public ResponseEntity<ApiError> handleAuthentication(AuthenticationException exception) {
         log.warn("Ошибка аутентификации: {}", exception.getMessage());
         return response(HttpStatus.UNAUTHORIZED, "Требуется аутентификация");
+    }
+
+    /**
+     * Обрабатывает битое тело запроса (невалидный JSON).
+     *
+     * @param exception исключение
+     * @return ответ 400
+     */
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    public ResponseEntity<ApiError> handleUnreadableMessage(HttpMessageNotReadableException exception) {
+        log.warn("Нечитаемое тело запроса: {}", exception.getMessage());
+        return response(HttpStatus.BAD_REQUEST, "Некорректное тело запроса: ожидается валидный JSON");
+    }
+
+    /**
+     * Обрабатывает ошибки конвертации параметров (например, ?role=UNKNOWN).
+     *
+     * @param exception исключение
+     * @return ответ 400
+     */
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    public ResponseEntity<ApiError> handleTypeMismatch(MethodArgumentTypeMismatchException exception) {
+        log.warn("Некорректный параметр запроса {}: {}", exception.getName(), exception.getValue());
+        return response(HttpStatus.BAD_REQUEST,
+                "Некорректное значение параметра '" + exception.getName() + "'");
+    }
+
+    /**
+     * Обрабатывает обращение к несуществующему пути.
+     *
+     * @param exception исключение
+     * @return ответ 404
+     */
+    @ExceptionHandler(NoResourceFoundException.class)
+    public ResponseEntity<ApiError> handleNoResource(NoResourceFoundException exception) {
+        log.warn("Несуществующий путь: {}", exception.getResourcePath());
+        return response(HttpStatus.NOT_FOUND, "Путь не найден: " + exception.getResourcePath());
+    }
+
+    /**
+     * Ловит всё необработанное, чтобы 500-е тоже попадали в лог.
+     *
+     * @param exception исключение
+     * @return ответ 500
+     */
+    @ExceptionHandler(Exception.class)
+    public ResponseEntity<ApiError> handleUnexpected(Exception exception) {
+        log.error("Необработанная ошибка", exception);
+        return response(HttpStatus.INTERNAL_SERVER_ERROR, "Внутренняя ошибка сервера");
     }
 
     private ResponseEntity<ApiError> response(HttpStatus status, String message) {

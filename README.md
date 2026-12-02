@@ -123,9 +123,11 @@ booking-service/
   `AccessDeniedException` → 403, `AuthenticationException` → 401.
   В ЛР4 методы контроллеров дополнительно защищены `@PreAuthorize`.
 - `concurrency` — многопоточная обработка очереди и отчёт о выполнении.
-- `config` — `OpenApiConfig` (ЛР2: Swagger) и `SecurityConfig` (ЛР4:
-  HTTP Basic, stateless, in-memory пользователи, `SecurityFilterChain`
-  с матрицей ролей, `BCryptPasswordEncoder`).
+- `config` — `OpenApiConfig` (ЛР2: Swagger), `SecurityConfig` (ЛР4:
+  HTTP Basic, stateless, цепочка провайдеров in-memory → database,
+  `SecurityFilterChain` с матрицей ролей, JSON-ошибки 401/403 с логами)
+  и `DbUserDetailsService` (ЛР4: вход пользователей базы по e-mail,
+  роль `UserRole` → `ROLE_*`, деактивированные не входят).
 - `console` — демонстрационный сценарий и форматированный вывод.
 - `util` — нормализация и проверка строк.
 
@@ -173,15 +175,23 @@ booking-service/
 
 ### Авторизация (ЛР4)
 
-Все `/api/**` требуют HTTP Basic, кроме открытой регистрации
-и Swagger. Демо-учётки: `admin/admin123` (ADMIN),
-`manager/manager123` (MANAGER), `customer/customer123` (CUSTOMER).
+Все `/api/**` требуют HTTP Basic, кроме открытой саморегистрации
+и Swagger. Два хранилища credentials: in-memory демо-учётки
+(`admin/admin123`, `manager/manager123`, `customer/customer123`)
+и база данных — зарегистрированные через API входят по своему e-mail
+и паролю (`DbUserDetailsService`). Провайдеры проверяются по порядку:
+сначала память, затем база. Привязка к владельцу (`BookingAccessPolicy`):
+CUSTOMER видит и меняет только свои бронирования (создание — строго от
+своего id, чужой `customerId` в запросе игнорируется; чтение/изменение/
+удаление чужого → 403), MANAGER и ADMIN — все.
 
 ### Пользователи (`/api/users`)
 
-Доступ: `POST /api/users` — открыт (регистрация), остальное — только ADMIN.
+Доступ: `POST /api/users/register` — открыт (саморегистрация, всегда CUSTOMER),
+остальное — только ADMIN.
 
-- `POST /api/users` — создать пользователя;
+- `POST /api/users/register` — зарегистрировать клиента (без авторизации);
+- `POST /api/users` — создать пользователя с указанной ролью (ADMIN);
 - `PUT /api/users/{id}` — обновить пользователя;
 - `GET /api/users` — получить всех пользователей;
 - `GET /api/users/{id}` — получить пользователя;
@@ -234,12 +244,17 @@ ADMIN/MANAGER/CUSTOMER; удаление — только ADMIN.
 | 400 | `MethodArgumentNotValidException` | не прошло `@Valid` тела запроса: пустое ФИО, неверный e-mail, `capacity: 0`, `pricePerHour: 0`, `null` в обязательных полях, невалидный JSON |
 | 400 | `ConstraintViolationException` | нарушены ограничения на query-параметрах: `maxPrice=-1`, `customerEmail=bad-email` |
 | 400 | `IllegalArgumentException` | нарушено бизнес-правило: смена роли пользователя или типа пространства, бронирование в прошлом, `end` раньше `start` |
+| 400 | `HttpMessageNotReadableException` | битое тело запроса: невалидный JSON |
 | 400 | Spring MVC (конвертация параметров) | неизвестный enum в фильтре (`?role=UNKNOWN`), несовместимый тип параметра |
+| 404 | `NoResourceFoundException` | несуществующий путь (включено `spring.mvc.throw-exception-if-no-handler-found=true`); тело тоже JSON `ApiError` |
+| 500 | `Exception` (fallback) | всё необработанное; пишется в лог с полным стектрейсом (`log.error`), клиенту — только «Внутренняя ошибка сервера» |
+| 401 | `AuthenticationEntryPoint` (ЛР4) | запрос без Basic-авторизации; фильтр Security возвращает JSON `{"message": "Требуется аутентификация"}` и пишет `log.warn` с методом и путём |
+| 403 | `AccessDeniedHandler` (ЛР4) | отказ по ролям на уровне URL-фильтров; JSON `{"message": "Доступ запрещён: недостаточно прав"}` + `log.warn` с логином |
 | 404 | `ResourceNotFoundException` (собственное) | обращение к несуществующему id: `GET/PUT/DELETE /api/users/999999` и аналогично для пространств и бронирований |
 | 409 | `IllegalStateException` | конфликт состояния: дубль e-mail, интервал уже занят, неверный переход статуса (`confirm` из `CONFIRMED`), деактивированный пользователь, удаление пользователя или пространства со связанными бронированиями |
 | 409 | `DataIntegrityViolationException` | конфликт на уровне БД: unique-ограничение e-mail, внешние ключи |
-| 401 | `AuthenticationException` (ЛР4) | запрос без Basic-авторизации |
-| 403 | `AccessDeniedException` (ЛР4) | авторизован, но не хватает роли (например, `DELETE` под CUSTOMER) |
+| 401 | `AuthenticationException` (ЛР4, method-level) | ошибка аутентификации внутри диспетчера |
+| 403 | `AccessDeniedException` (ЛР4, method-level) | отказ `@PreAuthorize`; отказы URL-фильтров обрабатывает `AccessDeniedHandler` (см. выше) |
 
 Пример ответа:
 
@@ -358,8 +373,8 @@ mvn verify
 - `Workspace`, `MeetingRoom`, `CoworkingDesk` — типы и оснащение;
 - in-memory репозитории — CRUD, уникальность e-mail, поиск, пересечения;
 - `ConcurrentBookingQueue` — операции очереди;
-- `Sha256PasswordHasher` — хеширование и проверка пароля;
-- сервисы пользователей, пространств и бронирований;
+- сервисы пользователей, пространств и бронирований (пароли хешируются
+  штатным `BCryptPasswordEncoder` из Spring Security, свой хешер удалён в ЛР4);
 - `ParallelBookingProcessor` — реальная работа в нескольких именованных потоках.
 
 ЛР2, интеграционные тесты:
@@ -374,22 +389,34 @@ mvn verify
   OpenAPI и Swagger UI. Тест работает на настоящих контроллерах, сервисах
   и Spring Data JPA-репозиториях с изолированной H2-базой.
 
-Всего в проекте 135 тестов; `mvn verify` дополнительно прогоняет Checkstyle.
+Всего в проекте 146 тестов; `mvn verify` дополнительно прогоняет Checkstyle.
 
 ЛР4, безопасность:
 
-- `SecurityAccessTest` — 7 сценариев: 401 для анонимов, открытая регистрация
-  `POST /api/users`, список пользователей только для ADMIN, создание
-  пространств MANAGER-ом (CUSTOMER получает 403), удаление пространств
-  и бронирований только ADMIN, Swagger без авторизации.
+- `BCryptPasswordHashingTest` — 4 теста штатного `BCryptPasswordEncoder`
+  (хеш не содержит пароль, `matches`, разные соли);
+- `SecurityAccessTest` — 11 сценариев: 401 для анонимов (с JSON-телом),
+  через `POST /api/users/register` (всегда CUSTOMER), запрет эскалации
+  (аноним → 401 и customer → 403 при попытке создать ADMIN через
+  `POST /api/users`), создание ADMIN администратором, список пользователей
+  только для ADMIN, создание пространств MANAGER-ом (CUSTOMER получает 403),
+  удаление пространств и бронирований только ADMIN, Swagger без авторизации,
+  JSON-тела 403/400/404 (кривой JSON, несуществующий путь).
+- `DbAuthenticationTest` — 9 сценариев сквозной связки с базой: вход
+  зарегистрированного клиента по e-mail, вход созданного админом MANAGER-а,
+  неверный пароль → 401, деактивированный → 401, in-memory тройка работает,
+  скоуп по владельцу (чужое не видно/не меняется, `customerId` подменяется
+  своим, principal без записи в базе → 403).
 
 ### Полномасштабная проверка REST API на PostgreSQL
 
-Скрипт `scripts/rest-api-smoke-test.sh` выполняет 132 проверки работающего
-сервиса через `curl` и `jq`: CRUD всех ресурсов, комбинируемые фильтры,
-жизненный цикл бронирования, конфликты, ошибки валидации, ссылочная
-целостность, OpenAPI и Swagger UI. Скрипт создаёт временные данные
-и удаляет их после завершения.
+Скрипт `scripts/rest-api-smoke-test.sh` выполняет 137 проверок работающего
+сервиса через `curl` и `jq`: авторизация, запрет эскалации ролей и привязка
+к владельцу, CRUD всех ресурсов, комбинируемые фильтры, жизненный цикл
+бронирования, конфликты, ошибки валидации, ссылочная целостность,
+OpenAPI и Swagger UI.
+Все запросы идут с HTTP Basic (`admin:admin123`), скрипт создаёт временные
+данные и удаляет их после завершения.
 
 ```bash
 mvn spring-boot:run
@@ -397,7 +424,7 @@ mvn spring-boot:run
 ./scripts/rest-api-smoke-test.sh
 ```
 
-Результат последнего прогона: `PASS=132, FAIL=0`.
+Результат последнего прогона: `PASS=137, FAIL=0`.
 Подробный отчёт: `docs/REST_API_TEST_REPORT.md`.
 
 ## CI

@@ -28,6 +28,7 @@ public class BookingApiServiceImpl implements BookingApiService {
     private final BookingJpaRepository bookingJpaRepository;
     private final UserJpaRepository userJpaRepository;
     private final WorkspaceJpaRepository workspaceJpaRepository;
+    private final BookingAccessPolicy accessPolicy;
 
     @Override
     public List<BookingResponse> findAll(BookingStatus status, String customerEmail,
@@ -43,8 +44,10 @@ public class BookingApiServiceImpl implements BookingApiService {
         }
         BookingSearchFilter filter = new BookingSearchFilter(
                 customerEmail, null, status, workspaceType, date, maxPrice);
+        BookingAccessPolicy.Caller caller = accessPolicy.caller();
         List<BookingResponse> result = candidates.stream()
                 .filter(filter::matches)
+                .filter(booking -> caller.staff() || isOwn(booking, caller))
                 .map(this::toResponse)
                 .toList();
         log.debug("Найдено бронирований после фильтрации: {}", result.size());
@@ -53,7 +56,8 @@ public class BookingApiServiceImpl implements BookingApiService {
 
     @Override
     public BookingResponse findById(Long id) {
-        BookingResponse response = toResponse(getBooking(id));
+        Booking booking = ownedBooking(id);
+        BookingResponse response = toResponse(booking);
         log.debug("Бронирование #{} найдено", id);
         return response;
     }
@@ -63,7 +67,8 @@ public class BookingApiServiceImpl implements BookingApiService {
     public BookingResponse create(BookingRequest request) {
         log.info("Создание бронирования: клиент={}, пространство={}, период={} - {}",
                 request.customerId(), request.workspaceId(), request.start(), request.end());
-        User customer = getUser(request.customerId());
+        Long customerId = accessPolicy.resolveCustomerId(request.customerId());
+        User customer = getUser(customerId);
         if (!customer.isActive()) {
             log.warn("Создание бронирования отклонено: пользователь #{} деактивирован", customer.getId());
             throw new IllegalStateException("Пользователь #" + customer.getId() + " деактивирован");
@@ -95,8 +100,9 @@ public class BookingApiServiceImpl implements BookingApiService {
     @Transactional
     public BookingResponse update(Long id, BookingRequest request) {
         log.info("Обновление бронирования #{}", id);
-        Booking booking = getBooking(id);
-        if (!booking.getCustomer().getId().equals(request.customerId())) {
+        Booking booking = ownedBooking(id);
+        Long customerId = accessPolicy.resolveCustomerId(request.customerId());
+        if (!booking.getCustomer().getId().equals(customerId)) {
             log.warn("Обновление бронирования #{} отклонено: попытка сменить клиента", id);
             throw new IllegalArgumentException("Нельзя изменить клиента бронирования");
         }
@@ -120,7 +126,7 @@ public class BookingApiServiceImpl implements BookingApiService {
     @Transactional
     public void delete(Long id) {
         log.info("Удаление бронирования #{}", id);
-        bookingJpaRepository.delete(getBooking(id));
+        bookingJpaRepository.delete(ownedBooking(id));
         log.info("Бронирование #{} удалено", id);
     }
 
@@ -128,7 +134,7 @@ public class BookingApiServiceImpl implements BookingApiService {
     @Transactional
     public BookingResponse confirm(Long id) {
         log.info("Подтверждение бронирования #{}", id);
-        Booking booking = getBooking(id);
+        Booking booking = ownedBooking(id);
         booking.confirm();
         BookingResponse response = toResponse(bookingJpaRepository.save(booking));
         log.info("Бронирование #{} подтверждено", id);
@@ -139,7 +145,7 @@ public class BookingApiServiceImpl implements BookingApiService {
     @Transactional
     public BookingResponse cancel(Long id) {
         log.info("Отмена бронирования #{}", id);
-        Booking booking = getBooking(id);
+        Booking booking = ownedBooking(id);
         booking.cancel();
         BookingResponse response = toResponse(bookingJpaRepository.save(booking));
         log.info("Бронирование #{} отменено", id);
@@ -150,7 +156,7 @@ public class BookingApiServiceImpl implements BookingApiService {
     @Transactional
     public BookingResponse complete(Long id) {
         log.info("Завершение бронирования #{}", id);
-        Booking booking = getBooking(id);
+        Booking booking = ownedBooking(id);
         booking.complete();
         BookingResponse response = toResponse(bookingJpaRepository.save(booking));
         log.info("Бронирование #{} завершено", id);
@@ -160,6 +166,16 @@ public class BookingApiServiceImpl implements BookingApiService {
     private Booking getBooking(Long id) {
         return bookingJpaRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Бронирование не найдено: " + id));
+    }
+
+    private Booking ownedBooking(Long id) {
+        Booking booking = getBooking(id);
+        accessPolicy.requireOwner(booking.getCustomer().getId(), id);
+        return booking;
+    }
+
+    private boolean isOwn(Booking booking, BookingAccessPolicy.Caller caller) {
+        return caller.userId() != null && caller.userId().equals(booking.getCustomer().getId());
     }
 
     private User getUser(Long id) {

@@ -1,5 +1,6 @@
 package com.example.booking.service;
 
+import com.example.booking.dto.CustomerRegistrationRequest;
 import com.example.booking.dto.UserRequest;
 import com.example.booking.dto.UserResponse;
 import com.example.booking.model.UserRole;
@@ -29,12 +30,26 @@ public interface UserApiService {
     UserResponse findById(Long id);
 
     /**
-     * Создаёт пользователя.
+     * Создаёт пользователя с указанной ролью.
+     *
+     * <p>Вызывается только администратором (см. матрицу доступа в SecurityConfig):
+     * роль из запроса применяется как есть.</p>
      *
      * @param request запрос
      * @return созданный пользователь
      */
     UserResponse create(UserRequest request);
+
+    /**
+     * Регистрирует клиента через публичную саморегистрацию.
+     *
+     * <p>Всегда создаёт пользователя с ролью CUSTOMER: роли в запросе нет,
+     * повысить права через этот метод невозможно.</p>
+     *
+     * @param request запрос на регистрацию
+     * @return созданный пользователь
+     */
+    UserResponse registerCustomer(CustomerRegistrationRequest request);
 
     /**
      * Обновляет пользователя.
