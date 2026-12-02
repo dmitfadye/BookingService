@@ -8,6 +8,7 @@ import com.example.booking.model.UserRole;
 import com.example.booking.repository.UserRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
@@ -23,24 +24,24 @@ public class UserServiceImpl implements UserService {
     private static final Logger LOGGER = LoggerFactory.getLogger(UserServiceImpl.class);
 
     private final UserRepository userRepository;
-    private final PasswordHasher passwordHasher;
+    private final PasswordEncoder passwordEncoder;
 
     /**
      * Создаёт сервис.
      *
      * @param userRepository хранилище пользователей
-     * @param passwordHasher хешер паролей
+     * @param passwordEncoder хешер паролей (BCrypt из Spring Security, см. SecurityConfig)
      */
-    public UserServiceImpl(UserRepository userRepository, PasswordHasher passwordHasher) {
+    public UserServiceImpl(UserRepository userRepository, PasswordEncoder passwordEncoder) {
         this.userRepository = userRepository;
-        this.passwordHasher = passwordHasher;
+        this.passwordEncoder = passwordEncoder;
     }
 
     @Override
     public AdminUser registerAdmin(String fullName, String email, String rawPassword,
                                    String position) {
         Long id = userRepository.nextId();
-        AdminUser user = new AdminUser(id, fullName, email, passwordHasher.hash(rawPassword),
+        AdminUser user = new AdminUser(id, fullName, email, passwordEncoder.encode(rawPassword),
                 true, LocalDateTime.now(), position);
         AdminUser saved = (AdminUser) userRepository.save(user);
         LOGGER.info("Зарегистрирован администратор #{}: {}", saved.getId(), saved.getEmail());
@@ -51,7 +52,7 @@ public class UserServiceImpl implements UserService {
     public ManagerUser registerManager(String fullName, String email, String rawPassword,
                                        String department) {
         Long id = userRepository.nextId();
-        ManagerUser user = new ManagerUser(id, fullName, email, passwordHasher.hash(rawPassword),
+        ManagerUser user = new ManagerUser(id, fullName, email, passwordEncoder.encode(rawPassword),
                 true, LocalDateTime.now(), department);
         ManagerUser saved = (ManagerUser) userRepository.save(user);
         LOGGER.info("Зарегистрирован менеджер #{}: {}", saved.getId(), saved.getEmail());
@@ -62,7 +63,7 @@ public class UserServiceImpl implements UserService {
     public CustomerUser registerCustomer(String fullName, String email, String rawPassword,
                                          String phone, String company) {
         Long id = userRepository.nextId();
-        CustomerUser user = new CustomerUser(id, fullName, email, passwordHasher.hash(rawPassword),
+        CustomerUser user = new CustomerUser(id, fullName, email, passwordEncoder.encode(rawPassword),
                 true, LocalDateTime.now(), phone, company);
         CustomerUser saved = (CustomerUser) userRepository.save(user);
         LOGGER.info("Зарегистрирован клиент #{}: {}", saved.getId(), saved.getEmail());

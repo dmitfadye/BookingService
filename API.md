@@ -4,22 +4,51 @@
 
 Формат обмена — JSON. Заголовок запросов с телом: `Content-Type: application/json`.
 
+Авторизация — HTTP Basic на все `/api/**` (кроме `POST /api/users/register`
+и Swagger). Демо-пользователи: `admin/admin123` (`ADMIN`),
+`manager/manager123` (`MANAGER`), `customer/customer123` (`CUSTOMER`).
+Зарегистрированные через API входят по своему e-mail и паролю
+(провайдеры проверяются по цепочке: сначала in-memory, затем база данных).
+Примеры:
+`curl -u admin:admin123 http://localhost:8080/api/users`
+`curl -u customer@mail.ru:secret123 http://localhost:8080/api/bookings`.
+
 Интерактивная документация Swagger UI: `http://localhost:8080/swagger-ui.html`.
 OpenAPI-описание в формате JSON: `http://localhost:8080/v3/api-docs`.
 
 ## Пользователи — `/api/users`
 
-| Метод | URL | Описание |
-|---|---|---|
-| `POST` | `/api/users` | Создать пользователя |
-| `GET` | `/api/users` | Получить всех пользователей |
-| `GET` | `/api/users?role={role}` | Фильтр по роли: `ADMIN`, `MANAGER`, `CUSTOMER` |
-| `GET` | `/api/users?active={active}` | Фильтр по активности: `true`, `false` (комбинируется с `role`) |
-| `GET` | `/api/users/{id}` | Получить пользователя |
-| `PUT` | `/api/users/{id}` | Обновить пользователя (роль изменять нельзя) |
-| `DELETE` | `/api/users/{id}` | Удалить пользователя |
+Авторизация — HTTP Basic. Саморегистрация открыта всем,
+остальные операции — только `ADMIN`.
 
-### Создание пользователя
+| Метод | URL | Доступ | Описание |
+|---|---|---|---|
+| `POST` | `/api/users/register` | все | Зарегистрировать клиента (всегда роль `CUSTOMER`) |
+| `POST` | `/api/users` | `ADMIN` | Создать пользователя с указанной ролью |
+| `GET` | `/api/users` | `ADMIN` | Получить всех пользователей |
+| `GET` | `/api/users?role={role}` | `ADMIN` | Фильтр по роли: `ADMIN`, `MANAGER`, `CUSTOMER` |
+| `GET` | `/api/users?active={active}` | `ADMIN` | Фильтр по активности: `true`, `false` (комбинируется с `role`) |
+| `GET` | `/api/users/{id}` | `ADMIN` | Получить пользователя |
+| `PUT` | `/api/users/{id}` | `ADMIN` | Обновить пользователя (роль изменять нельзя) |
+| `DELETE` | `/api/users/{id}` | `ADMIN` | Удалить пользователя |
+
+### Саморегистрация клиента
+
+```json
+{
+  "fullName": "Петров Иван Сергеевич",
+  "email": "customer@mail.ru",
+  "password": "secret123",
+  "phone": "+7 900 111-22-33",
+  "company": "ООО Ромашка"
+}
+```
+
+Роли в запросе нет специально: повысить права через `/register`
+невозможно, всегда создаётся `CUSTOMER`. Пользователей с ролями `ADMIN`
+и `MANAGER` создаёт только администратор через `POST /api/users`.
+
+### Создание пользователя администратором
 
 ```json
 {

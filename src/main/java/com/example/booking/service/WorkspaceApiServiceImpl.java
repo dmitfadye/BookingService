@@ -8,6 +8,7 @@ import com.example.booking.model.Workspace;
 import com.example.booking.model.WorkspaceType;
 import com.example.booking.repository.WorkspaceJpaRepository;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -16,6 +17,7 @@ import java.util.List;
 /**
  * Реализация каталога рабочих пространств на Spring Data JPA.
  */
+@Slf4j
 @Service
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
@@ -25,45 +27,59 @@ public class WorkspaceApiServiceImpl implements WorkspaceApiService {
 
     @Override
     public List<WorkspaceResponse> findAll(WorkspaceType type, Boolean active) {
+        log.debug("Поиск пространств: type={}, active={}", type, active);
         List<Workspace> workspaces;
         if (active != null) {
             workspaces = workspaceJpaRepository.findByActive(active);
         } else {
             workspaces = workspaceJpaRepository.findAll();
         }
-        return workspaces.stream()
+        List<WorkspaceResponse> result = workspaces.stream()
                 .filter(workspace -> type == null || workspace.getType() == type)
                 .map(this::toResponse)
                 .toList();
+        log.debug("Найдено пространств после фильтрации: {}", result.size());
+        return result;
     }
 
     @Override
     public WorkspaceResponse findById(Long id) {
-        return toResponse(getWorkspace(id));
+        WorkspaceResponse response = toResponse(getWorkspace(id));
+        log.debug("Пространство #{} найдено", id);
+        return response;
     }
 
     @Override
     @Transactional
     public WorkspaceResponse create(WorkspaceRequest request) {
+        log.info("Создание пространства: name={}, type={}", request.name(), request.type());
         Workspace workspace = buildWorkspace(null, request, true);
-        return toResponse(workspaceJpaRepository.save(workspace));
+        WorkspaceResponse response = toResponse(workspaceJpaRepository.save(workspace));
+        log.info("Пространство #{} создано: name={}", response.id(), response.name());
+        return response;
     }
 
     @Override
     @Transactional
     public WorkspaceResponse update(Long id, WorkspaceRequest request) {
+        log.info("Обновление пространства #{}: name={}", id, request.name());
         Workspace existing = getWorkspace(id);
         if (request.type() != existing.getType()) {
+            log.warn("Обновление пространства #{} отклонено: попытка сменить тип", id);
             throw new IllegalArgumentException("Нельзя изменить тип пространства");
         }
         Workspace updated = buildWorkspace(id, request, existing.isActive());
-        return toResponse(workspaceJpaRepository.save(updated));
+        WorkspaceResponse response = toResponse(workspaceJpaRepository.save(updated));
+        log.info("Пространство #{} обновлено", id);
+        return response;
     }
 
     @Override
     @Transactional
     public void delete(Long id) {
+        log.info("Удаление пространства #{}", id);
         workspaceJpaRepository.delete(getWorkspace(id));
+        log.info("Пространство #{} удалено", id);
     }
 
     private Workspace getWorkspace(Long id) {
